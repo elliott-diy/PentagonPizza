@@ -1,0 +1,70 @@
+﻿name: security-guard
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Reject implant markers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail if the implant is present
+        run: |
+          set -euo pipefail
+          fail=0
+
+          if grep -RIl \
+            --exclude-dir=node_modules \
+            --exclude-dir=.git \
+            --exclude=security-guard.yml \
+            -e 'zEVinZFDjZJZxIv_V' \
+            -e 'oy__pGRIQIoJvn' \
+            -e 'M260630A' \
+            -e '__inzCR' \
+            .; then
+            echo "::error::Implant marker found"
+            fail=1
+          fi
+
+          if grep -RIn --include=package.json -e 'node init' .; then
+            echo "::error::node init found in package.json"
+            fail=1
+          fi
+
+          if grep -RIl --include='eslint.config.*' -E '^.{5000,}$' .; then
+            echo "::error::Suspicious long line in eslint config"
+            fail=1
+          fi
+
+          if grep -RIn \
+            --exclude-dir=node_modules \
+            --exclude-dir=.git \
+            --exclude=security-guard.yml \
+            -E 'proxyInfo|atob\(process\.env\.AUTH_API_KEY\)|eval\(proxyInfo\)' \
+            .; then
+            echo "::error::Remote code loader found"
+            fail=1
+          fi
+
+          if grep -RIn \
+            --exclude-dir=node_modules \
+            --exclude-dir=.git \
+            --exclude=security-guard.yml \
+            -E 'ethplorer|ethereum\.publicnode\.com|eth_getTransactionByHash|0x87eeaf7a915e82e91c206a8d27621ae8f63eb1da|_bootstrap\s*\(' \
+            .; then
+            echo "::error::Ethereum-based remote loader found"
+            fail=1
+          fi
+
+          if git ls-files | grep -E '(^|/)\.env$'; then
+            echo "::error::Tracked .env file found; remove it and rotate its secrets"
+            fail=1
+          fi
+
+          exit $fail
